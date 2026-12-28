@@ -1,0 +1,38 @@
+/// Two versions of a library, checked with deder-mima. See README.md.
+amends "@deder/DederProject.pkl"
+
+import "@mima/MimaPlugin.pkl" as MiMa
+
+local const localRepo = "\(read("env:PWD"))/.repo"
+
+repositories {
+  new MavenRepository { url = "file://\(localRepo)" }
+}
+
+plugins {
+  new MiMa.MimaPlugin {
+    config {
+      modules {
+        ["v2"] { previousVersions = new Listing { "1.0.0" } }
+      }
+    }
+  }
+}
+
+local const function lib(moduleId: String, libVersion: String): ScalaModule = new {
+  id = moduleId
+  root = moduleId
+  scalaVersion = "3.3.6"
+  publish = true
+  publishLocalTo = localRepo
+  pomSettings {
+    groupId = "com.example"
+    artifactId = "kompa-evolution"
+    version = libVersion
+  }
+}
+
+modules {
+  lib("v1", "1.0.0")
+  lib("v2", "1.1.0")
+}

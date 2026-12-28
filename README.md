@@ -1,55 +1,116 @@
 # Kompa
 
-Proof of concept: case classes that can grow without breaking binary compatibility.
-Like [data-class](https://github.com/alexarchambault/data-class), but it writes plain source code,
-with [Regenesca](https://github.com/sake92/regenesca), instead of being a macro. Generated code is Scala 3.
+Data classes that can get new fields without breaking binary compatibility.
+Like [data-class](https://github.com/alexarchambault/data-class), but there are no macros, compiler plugins or
+annotations. Kompa writes plain source code, with [Regenesca](https://github.com/sake92/regenesca).
+You commit it, read it, and edit it. It works with Scala 3 and 2.13, and adds no dependencies to your library.
+
+You write this:
 
 ```scala
 // kompa: data
-final case class User private (name: String, age: Int)
+final class User private (
+    /** Display name. */
+    val name: String,
+    val email: Option[String] = None
+)
 ```
 
-After `kompa src/`:
+`kompa src/` adds the rest:
 
 ```scala
 // kompa: data
-final case class User private (name: String, age: Int) {
+final class User private (
+    /** Display name. */
+    val name: String,
+    val email: Option[String] = None
+) {
+  /** Display name. */
   def withName(name: String): User = copy(name = name)
-  def withAge(age: Int): User = copy(age = age)
+  def withEmail(email: Option[String]): User = copy(email = email)
+  private def copy(name: String = name, email: Option[String] = email): User = new User(name, email)
+  override def equals(other: Any): Boolean = other match {
+    case that: User => this.name == that.name && this.email == that.email
+    case _ => false
+  }
+  override def hashCode(): Int = Seq[Any](name, email).hashCode()
+  override def toString(): String = s"User(name = $name, email = $email)"
 }
+
 object User {
-  def apply(name: String, age: Int): User = new User(name, age)
-  private def unapply(value: User): User = value
+  def apply(name: String): User = new User(name = name)
 }
 ```
 
-To add a field, put it last, give it a default value, and run Kompa again.
-It adds `withEmail` and `apply(name, age, email)`, and keeps the old `apply(name, age)`.
-Your own members and edited withers stay.
+Users of your library write `User("Mujo").withEmail(Some("mujo@example.com"))`.
 
-The constructor is private, so `copy` is private too. That's on purpose: their signatures change with every field.
+## Usage
 
-## Rules
+```sh
+cs launch --scala-version 2.13.18 ba.sake::kompa-cli:<version> -M ba.sake.kompa.cli.KompaMain -- src/
+```
 
-- The `apply`s in the companion are the history of the class. Removing, renaming, retyping or reordering their fields
-  is an error, and so is a new field without a default value.
-- If a field was never released, delete its `apply` and wither, then run Kompa again.
-- `kompa --check src/` writes nothing, and exits with 1 if some file is out of date.
-- If any file has an error, nothing is written.
+| Argument | Description |
+|---|---|
+| `<paths>...` | Scala files, or folders to search for them. Hidden folders and `target` are skipped |
+| `--check` | Write nothing, and exit with 1 if some file is out of date. For CI |
+
+It exits with 0 if all is well, 1 on errors, and 2 on bad usage. If any file has an error, nothing is written.
+
+Build tools can run the CLI, or call `ba.sake.kompa.Kompa.generate(text)` from the `ba.sake::kompa` library.
+
+## Changing a class
+
+Add a field **with a default value**, anywhere in the list, and run Kompa again. It adds the wither and updates the
+private and overridden methods. `apply` takes only the fields without a default value, so it stays the same.
+
+| Change | Compatible? |
+|---|---|
+| Add a field with a default value | yes |
+| Add a default value to a field | yes, the old `apply` is kept and a shorter one is added |
+| Reorder fields | yes |
+| Add a field without a default value | no, Kompa fails |
+| Remove, rename or retype a field | no, Kompa fails |
+
+Kompa finds these mistakes by looking at the withers and `apply`s in your code, so there is no need for `@since`.
+If a field was never released, delete its wither (and `apply`) and run Kompa again.
+
+It can't see what you deleted or edited by hand, so also use [MiMa](https://github.com/lightbend-labs/mima),
+e.g. with the [Deder plugin](https://sake92.github.io/deder-plugins/plugins/mima.html).
+See [examples/evolution](examples/evolution).
+
+## Your own code
+
+- Methods that you edited stay as they are, e.g. a wither that validates, or a `toString` that hides a password.
+  Kompa updates `copy`, `equals`, `hashCode` and `toString` only while they are the same as the generated ones,
+  so add new fields to the edited ones yourself.
+- `// regenesca: keep` above a method also keeps it as it is.
+- Scaladocs of fields are copied to their new withers.
+- `private val` fields get no wither, and are not in `toString`.
+- `// kompa: data optionWithers` also adds `withEmail(email: String)` for an `Option[String]`.
+- The marker can also be a line in the Scaladoc of the class.
+
+## Why not a case class?
+
+Its `copy`, `unapply`, `_1`, `productElement` and `Mirror` change with every field. A private constructor and a private
+`unapply` [hide some of that](https://docs.scala-lang.org/overviews/core/binary-compatibility-for-library-authors.html),
+but they also take away pattern matching, which is the main reason to have a case class. The rest stays public.
+A final class has nothing to hide. This is what Scala.js does, e.g. in
+[`StandardConfig`](https://github.com/scala-js/scala-js/blob/main/linker-interface/shared/src/main/scala/org/scalajs/linker/interface/StandardConfig.scala),
+and what its author [recommends](http://lampwww.epfl.ch/~doeraene/presentations/binary-compat-scala-sphere-2018/).
+
+The price is that `derives` doesn't work on it. For JSON, derive it for a private case class and map between them.
 
 ## Not supported
 
-- varargs, several param lists, context bounds, type params with variance
-- classes nested in classes or traits
-- code that sees all the fields, like `Mirror`-based derivation, `productArity` or `toString`, notices new fields
-
-Keep [MiMa](https://github.com/lightbend-labs/mima) in your CI, Kompa doesn't replace it.
+- varargs, several param lists, context bounds, higher-kinded type params and type params with variance
+- classes nested in classes, traits or methods
 
 ## Development
 
-Needs `ba.sake::regenesca:0.10.3-SNAPSHOT`, published with `deder exec -t publishLocal -m regenesca` in Regenesca.
+Needs a snapshot of Regenesca: `deder exec -t publishLocal -m regenesca` in its repository.
 
 ```sh
-deder exec -t test   # needs scala-cli
-deder exec -t run -m kompa --check src/
+deder exec -t test                          # needs scala-cli
+deder exec -t run -m cli -- --check /path/to/src
 ```

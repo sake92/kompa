@@ -1,25 +1,88 @@
 amends "@deder/DederProject.pkl"
 
-local const kompaModules =
-  new CreateScalaModules {
-    root = "kompa"
-    template {
-      scalaVersion = "2.13.18"
-      publish = false
-      deps {
-        "ba.sake::regenesca:0.10.3-SNAPSHOT"
-      }
-      mainClass = "ba.sake.kompa.KompaMain"
+// for snapshots of Regenesca
+repositories {
+  new MavenRepository { url = "https://central.sonatype.com/repository/maven-snapshots/" }
+}
+
+local const publishRepo = if (read?("env:DEDER_PUBLISH_SNAPSHOT") == "true")
+  new SonatypeSnapshotRepo { id = "sonatype" }
+else
+  new SonatypeCentralRepo { id = "sonatype" }
+
+local const munit = "org.scalameta::munit:1.0.1"
+
+local const baseModule: ScalaModule = new {
+  scalaVersion = "2.13.18"
+  publish = true
+  publishTo = publishRepo
+}
+
+local const pomTemplate: PomSettings = new {
+  groupId = "ba.sake"
+  url = "https://github.com/sake92/kompa"
+  licenses {
+    new PomLicense {
+      name = "Apache 2.0 License"
+      url = "https://www.apache.org/licenses/LICENSE-2.0"
     }
-    testTemplate = (template.asTest()) {
-      deps {
-        "org.scalameta::munit:1.0.1"
-        "org.scalameta::munit-scalacheck:1.0.0"
-        "com.typesafe::mima-core:1.1.4"
-      }
+  }
+  developers {
+    new PomDeveloper {
+      id = "sake92"
+      name = "Sakib Hadžiavdić"
+      email = "sake92@sake.ba"
     }
-  }.get
+  }
+  scm {
+    url = "https://github.com/sake92/kompa"
+    connection = "scm:git:git://github.com/sake92/kompa.git"
+  }
+}
+
+local const kompaModules = new CreateScalaModules {
+  root = "kompa"
+  template = (baseModule) {
+    scalacOptions { "-deprecation" }
+    deps {
+      "ba.sake::regenesca:0.10.3-SNAPSHOT"
+    }
+    pomSettings = (pomTemplate) {
+      artifactId = "kompa"
+      name = "kompa"
+      description = "Generator of data classes that evolve without breaking binary compatibility"
+    }
+  }
+  testTemplate = (template.asTest()) {
+    deps {
+      munit
+      "org.scalameta::munit-scalacheck:1.0.0"
+      "com.typesafe::mima-core:1.2.1"
+    }
+  }
+}.get
+
+local const cliModules = new CreateScalaModules {
+  root = "cli"
+  template = (baseModule) {
+    scalacOptions { "-deprecation" }
+    moduleDeps { kompaModules.main }
+    deps {
+      "com.lihaoyi::mainargs:0.7.8"
+    }
+    mainClass = "ba.sake.kompa.cli.KompaMain"
+    pomSettings = (pomTemplate) {
+      artifactId = "kompa-cli"
+      name = "kompa-cli"
+      description = "Kompa CLI"
+    }
+  }
+  testTemplate = (template.asTest()) {
+    deps { munit }
+  }
+}.get
 
 modules {
   ...kompaModules.all
+  ...cliModules.all
 }

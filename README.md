@@ -64,6 +64,10 @@ Build tools can run the CLI, or call `ba.sake.kompa.Kompa.generate(text)` from t
 Add a field **with a default value**, anywhere in the list, and run Kompa again. It adds the wither and updates the
 private and overridden methods. `apply` takes only the fields without a default value, so it stays the same.
 
+Why the default value? Code that was compiled with the old version still calls the old `apply`, which knows nothing
+about the new field, so its value has to come from somewhere. If there is no sensible one, use an `Option` with `None`.
+The position doesn't matter because the constructor is private, so only the generated code depends on it.
+
 | Change | Compatible? |
 |---|---|
 | Add a field with a default value | yes |
@@ -101,14 +105,25 @@ and what its author [recommends](http://lampwww.epfl.ch/~doeraene/presentations/
 
 The price is that `derives` doesn't work on it. For JSON, derive it for a private case class and map between them.
 
+## Similar projects
+
+They all need a default value for a new field too, for the same reason. In Contraband it is `None` if you don't set one.
+
+| Project | You write | You get | History |
+|---|---|---|---|
+| Kompa | a Scala class with a comment | source code that you commit and can edit | existing withers and `apply`s |
+| [data-class](https://github.com/alexarchambault/data-class) | a Scala class with `@data` | code from a macro (Scala 2) or a compiler plugin (Scala 3) | `@since` on fields |
+| [Contraband](https://www.scala-sbt.org/contraband/) | a schema, similar to GraphQL | Scala or Java source code, and JSON codecs | `@since` on fields |
+| [`@unroll`](https://docs.scala-lang.org/scala3/reference/preview/unrolled-defs.html) | a case class or a method | hidden overloads from the Scala 3 compiler | `@unroll` on params |
+
+The first three add withers, `@unroll` doesn't. data-class adds them only on Scala 2.
+
 ## Not supported
 
 - varargs, several param lists, context bounds, higher-kinded type params and type params with variance
 - classes nested in classes, traits or methods
 
 ## Development
-
-Needs a snapshot of Regenesca: `deder exec -t publishLocal -m regenesca` in its repository.
 
 ```sh
 deder exec -t test                          # needs scala-cli

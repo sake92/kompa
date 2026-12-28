@@ -61,6 +61,11 @@ Build tools can run the CLI, or call `ba.sake.kompa.Kompa.generate(text)` from t
 
 ## Changing a class
 
+Kompa generates the boilerplate, it doesn't enforce binary compatibility. It catches common mistakes, but only
+[MiMa](https://github.com/lightbend-labs/mima) compares your code with what you released, so run it in CI,
+e.g. with the [Deder plugin](https://sake92.github.io/deder-plugins/plugins/mima.html).
+See [examples/evolution](examples/evolution).
+
 Add a field **with a default value**, anywhere in the list, and run Kompa again. It adds the wither and updates the
 private and overridden methods. `apply` takes only the fields without a default value, so it stays the same.
 
@@ -79,9 +84,8 @@ The position doesn't matter because the constructor is private, so only the gene
 Kompa finds these mistakes by looking at the withers and `apply`s in your code, so there is no need for `@since`.
 If a field was never released, delete its wither (and `apply`) and run Kompa again.
 
-It can't see what you deleted or edited by hand, so also use [MiMa](https://github.com/lightbend-labs/mima),
-e.g. with the [Deder plugin](https://sake92.github.io/deder-plugins/plugins/mima.html).
-See [examples/evolution](examples/evolution).
+It can't see what you deleted or edited by hand, e.g. if you delete an old `apply`, it can't know that it was released.
+MiMa can.
 
 ## Your own code
 
